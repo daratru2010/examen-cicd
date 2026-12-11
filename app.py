@@ -1,3 +1,4 @@
+import math
 import os
 from html import escape
 
@@ -97,7 +98,7 @@ def health():
     try:
         with connect_db() as conn:
             conn.execute("SELECT 1").fetchone()
-        return jsonify(status="ok", database="ok"), 201
+        return jsonify(status="ok", database="ok"), 200
     except (psycopg.Error, KeyError):
         return jsonify(status="error", database="down"), 503
 
