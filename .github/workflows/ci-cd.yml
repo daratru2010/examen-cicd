@@ -51,7 +51,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      POSTGRES_HOST: servidor-inexistente.invalid
+      POSTGRES_HOST: localhost
       POSTGRES_DB: cybertools
       POSTGRES_USER: cybertools
       POSTGRES_PASSWORD: ci_test_only
