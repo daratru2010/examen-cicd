@@ -1,8 +1,26 @@
 services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file:
+      - db.env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "cybertools", "-d", "cybertools"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   app:
     image: ${APP_IMAGE:-examen-cicd:manual}
     build: .
     restart: unless-stopped
+    env_file:
+      - db.env
+    depends_on:
+      db:
+        condition: service_healthy
     healthcheck:
       test:
         - CMD
@@ -29,5 +47,6 @@ services:
         condition: service_healthy
 
 volumes:
+  postgres_data:
   caddy_data:
   caddy_config:

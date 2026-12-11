@@ -36,6 +36,25 @@ jobs:
     name: 2 - Test
     needs: lint
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: cybertools
+          POSTGRES_USER: cybertools
+          POSTGRES_PASSWORD: ci_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cybertools -d cybertools"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_DB: cybertools
+      POSTGRES_USER: cybertools
+      POSTGRES_PASSWORD: ci_test_only
     steps:
       - uses: actions/checkout@v4
 
