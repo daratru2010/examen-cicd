@@ -61,14 +61,14 @@ def index():
         <meta charset="UTF-8">
         <style>
         body {{
-            background:#0f172a;color:#e2e8f0;
+            background:#052e16;color:#e2e8f0;
             font-family:Arial;max-width:900px;
             margin:60px auto;padding:20px;
         }}
         h1 {{color:#38bdf8;font-size:48px;}}
         table {{
             width:100%;border-collapse:collapse;
-            background:#1e293b;
+            background:#14532d;
         }}
         td,th {{
             padding:18px;text-align:left;
@@ -80,7 +80,7 @@ def index():
     <body>
         <h1>CyberTools</h1>
         <h2>Daniel Aranda - ASIR</h2>
-        <p>Version 1.1 - MORIA</p>
+        <p>Version 2.0 - CI-CD</p>
         <p class="status">PostgreSQL conectado</p>
         <table>
             <tr><th>Herramienta</th><th>Categoria</th></tr>
