@@ -32,6 +32,11 @@ jobs:
         with:
           dockerfile: Dockerfile
 
+      - name: Validate Caddyfile
+        run: |
+          docker run --rm -i --entrypoint caddy caddy:2-alpine \
+            validate --config - --adapter caddyfile < Caddyfile
+
   test:
     name: 2 - Test
     needs: lint
@@ -187,6 +192,27 @@ jobs:
               docker compose ps
             "
 
+      - uses: actions/checkout@v4
+
+      - name: Reload Caddy
+        env:
+          SSH_HOSTS: ${{ secrets.SSH_HOSTS }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$SSH_USER@$SSH_HOSTS" '
+              set -eu
+              cd ~/examen-cicd
+              tmp=$(mktemp)
+              trap "rm -f $tmp" EXIT
+              cat > "$tmp"
+              docker compose exec -T caddy caddy validate                 --config - --adapter caddyfile < "$tmp"
+              docker compose exec -T caddy caddy reload                 --config - --adapter caddyfile < "$tmp"
+              cat "$tmp" > Caddyfile
+            ' < Caddyfile
+
       - name: Verify HTTPS health
         run: |
           for i in $(seq 1 30); do
@@ -206,3 +232,34 @@ jobs:
 
           echo "Healthcheck failed"
           exit 1
+
+      - name: Verify all HTTPS subdomains
+        run: |
+          for url in \
+            https://app.brokenpc.es/ \
+            https://app.brokenpc.es/health \
+            https://api.brokenpc.es/ \
+            https://health.brokenpc.es/
+          do
+            ok=0
+
+            for i in $(seq 1 30); do
+              code=$(curl -sS --max-time 10 \
+                -o /tmp/response -w '%{http_code}' \
+                "$url") || code=000
+
+              echo "$url HTTP: $code"
+
+              if [ "$code" = "200" ]; then
+                ok=1
+                break
+              fi
+
+              sleep 5
+            done
+
+            if [ "$ok" != "1" ]; then
+              echo "ERROR: $url"
+              exit 1
+            fi
+          done

@@ -5,3 +5,29 @@
 app.brokenpc.es {
     reverse_proxy app:8000
 }
+
+api.brokenpc.es {
+    @api path / /tools /api/tools
+
+    handle @api {
+        rewrite * /api/tools
+        reverse_proxy app:8000
+    }
+
+    handle {
+        respond "Not found" 404
+    }
+}
+
+health.brokenpc.es {
+    @status path / /health
+
+    handle @status {
+        rewrite * /health
+        reverse_proxy app:8000
+    }
+
+    handle {
+        respond "Not found" 404
+    }
+}
