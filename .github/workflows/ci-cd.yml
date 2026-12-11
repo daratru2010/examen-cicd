@@ -1,0 +1,189 @@
+name: CI-CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/daratru2010/examen-cicd
+
+jobs:
+  lint:
+    name: 1 - Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Ruff
+        run: |
+          pip install ruff
+          ruff check .
+
+      - name: Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+
+  test:
+    name: 2 - Test
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Pytest
+        run: |
+          pip install -r requirements.txt pytest
+          python -m pytest -v
+
+  build:
+    name: 3 - Build
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker
+        run: |
+          docker build --pull \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            -t "$IMAGE:$GITHUB_SHA" .
+
+      - name: Login and push GHCR
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
+
+      - name: Export image for fork PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: docker save "$IMAGE:$GITHUB_SHA" -o image.tar
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        with:
+          name: docker-image
+          path: image.tar
+
+  scan:
+    name: 4 - Scan
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Pull published image
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$IMAGE:$GITHUB_SHA"
+
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        with:
+          name: docker-image
+
+      - name: Load fork image
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: docker load -i image.tar
+
+      - name: Trivy CRITICAL
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: '${{ env.IMAGE }}:${{ github.sha }}'
+          format: 'table'
+          scanners: 'vuln'
+          severity: 'CRITICAL'
+          exit-code: '1'
+          ignore-unfixed: false
+
+  deploy:
+    name: 5 - Deploy
+    needs: scan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    concurrency:
+      group: production
+      cancel-in-progress: false
+
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+
+      - name: Deploy Docker Compose
+        env:
+          SSH_HOSTS: ${{ secrets.SSH_HOSTS }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s\n' "$GH_TOKEN" | ssh \
+            -i ~/.ssh/deploy_key \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$SSH_USER@$SSH_HOSTS" "
+              set -eu
+              cd ~/examen-cicd
+              export DOCKER_CONFIG=\$(mktemp -d)
+              trap 'rm -rf \"\$DOCKER_CONFIG\"' EXIT
+              docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin
+              export APP_IMAGE='$IMAGE:$GITHUB_SHA'
+              docker compose pull
+              docker compose up -d --no-build
+              printf 'APP_IMAGE=%s\n' \"\$APP_IMAGE\" > .env
+              docker compose ps
+            "
+
+      - name: Verify HTTPS health
+        run: |
+          for i in $(seq 1 30); do
+            code=$(curl -sS --max-time 10 -o /tmp/health.json \
+              -w '%{http_code}' \
+              https://app.brokenpc.es/health) || code=000
+
+            echo "HTTP: $code"
+
+            if [ "$code" = "200" ]; then
+              cat /tmp/health.json
+              exit 0
+            fi
+
+            sleep 3
+          done
+
+          echo "Healthcheck failed"
+          exit 1

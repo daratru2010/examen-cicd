@@ -7,9 +7,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir -r requirements.txt
-
-RUN useradd --system --uid 10001 appuser
+RUN pip install --no-cache-dir -r requirements.txt && \
+    useradd --system --uid 10001 appuser
 
 COPY app.py .
 
