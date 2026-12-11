@@ -1,4 +1,3 @@
-import math
 import os
 from html import escape
 
